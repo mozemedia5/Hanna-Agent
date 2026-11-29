@@ -1,0 +1,34 @@
+name: Execute scheduled Hanna tasks
+
+on:
+  schedule:
+    # GitHub Actions supports five-minute schedules for public repositories.
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: hanna-scheduled-tasks
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  execute:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require scheduler secret
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: test -n "$CRON_SECRET"
+
+      - name: Execute due tasks
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          HANNA_URL: https://hanna-agent.vercel.app/api/cron/execute-tasks
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --connect-timeout 10 --max-time 120 \
+            --retry 3 --retry-delay 5 --retry-all-errors \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "$HANNA_URL"

@@ -10,15 +10,18 @@
       "maxDuration": 10
     }
   },
-  "crons": [
-    {
-      "path": "/api/cron/execute-tasks",
-      "schedule": "*/5 * * * *"
-    }
-  ],
   "rewrites": [
-    { "source": "/api/:path+", "destination": "/api/index.js" },
-    { "source": "/trpc/:path+", "destination": "/api/index.js" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/:path+",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/trpc/:path+",
+      "destination": "/api/index.js"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }

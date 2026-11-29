@@ -12,6 +12,7 @@ import {
 } from "../server/oauthRoutes";
 import { createContext } from "../server/_core/context";
 import { appRouter } from "../server/routers";
+import { isAuthorizedCronRequest } from "../server/cronAuth";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 
 type RequestLike = {
@@ -120,17 +121,9 @@ export default async function handler(req: RequestLike, res: ResponseLike) {
     }
 
     if (path === "/api/cron/execute-tasks" || path === "/cron/execute-tasks") {
-      const cronSecret = process.env.CRON_SECRET;
       const headers = req.headers || {};
-      const authHeader = typeof headers.authorization === "string" ? headers.authorization : "";
-      const cronHeader = headers["x-vercel-cron"];
-
-      const isAuthorized =
-        Boolean(cronHeader) ||
-        (cronSecret && authHeader === `Bearer ${cronSecret}`) ||
-        (cronSecret && new URLSearchParams((req.url || "").split("?")[1] || "").get("cronSecret") === cronSecret);
-
-      if (!isAuthorized) {
+      const authHeader = typeof headers.authorization === "string" ? headers.authorization : undefined;
+      if (!isAuthorizedCronRequest(authHeader, process.env.CRON_SECRET)) {
         return respond(res, 401, { error: "Unauthorized cron execution request." });
       }
 

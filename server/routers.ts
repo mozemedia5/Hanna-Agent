@@ -1,3 +1,4 @@
+import { isAuthorizedCronRequest } from "./cronAuth";
 import { z } from "zod";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
 import {
@@ -762,17 +763,9 @@ export const appRouter = router({
         return { success: true, task: scheduled };
       }),
     executeScheduledTasks: publicProcedure
-      .input(z.object({ cronSecret: z.string().optional() }).optional())
-      .mutation(async ({ ctx, input }) => {
-        const cronSecret = process.env.CRON_SECRET;
-        const authHeader = (ctx.req?.headers?.["authorization"] as string) || "";
-        const cronHeader = (ctx.req?.headers?.["x-vercel-cron"] as string) || "";
-
-        const isAuthorizedCron =
-          Boolean(cronHeader) ||
-          (cronSecret && authHeader === `Bearer ${cronSecret}`) ||
-          (cronSecret && input?.cronSecret === cronSecret) ||
-          Boolean(ctx.user?.role === "admin");
+      .mutation(async ({ ctx }) => {
+        const authHeader = (ctx.req?.headers?.["authorization"] as string) || undefined;
+        const isAuthorizedCron = isAuthorizedCronRequest(authHeader, process.env.CRON_SECRET);
 
         if (!isAuthorizedCron) {
           throw new TRPCError({

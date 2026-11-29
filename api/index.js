@@ -6078,6 +6078,24 @@ var init_route = __esm({
   }
 });
 
+// server/cronAuth.ts
+import crypto6 from "node:crypto";
+function isAuthorizedCronRequest(authorizationHeader, configuredSecret) {
+  const secret = configuredSecret?.trim() || "";
+  const authorization = authorizationHeader?.trim() || "";
+  const prefix = "Bearer ";
+  if (!secret || !authorization.startsWith(prefix)) return false;
+  const supplied = authorization.slice(prefix.length).trim();
+  const expected = Buffer.from(secret, "utf8");
+  const actual = Buffer.from(supplied, "utf8");
+  return actual.length === expected.length && crypto6.timingSafeEqual(actual, expected);
+}
+var init_cronAuth = __esm({
+  "server/cronAuth.ts"() {
+    "use strict";
+  }
+});
+
 // shared/const.ts
 var UNAUTHED_ERR_MSG, NOT_ADMIN_ERR_MSG;
 var init_const = __esm({
@@ -6483,6 +6501,7 @@ var REAL_CONNECTOR_TOOLS, appRouter;
 var init_routers = __esm({
   "server/routers.ts"() {
     "use strict";
+    init_cronAuth();
     init_trpc();
     init_providerDb();
     init_providerAdapters();
@@ -6847,11 +6866,9 @@ var init_routers = __esm({
           });
           return { success: true, task: scheduled };
         }),
-        executeScheduledTasks: publicProcedure.input(z.object({ cronSecret: z.string().optional() }).optional()).mutation(async ({ ctx, input }) => {
-          const cronSecret = process.env.CRON_SECRET;
-          const authHeader = ctx.req?.headers?.["authorization"] || "";
-          const cronHeader = ctx.req?.headers?.["x-vercel-cron"] || "";
-          const isAuthorizedCron = Boolean(cronHeader) || cronSecret && authHeader === `Bearer ${cronSecret}` || cronSecret && input?.cronSecret === cronSecret || Boolean(ctx.user?.role === "admin");
+        executeScheduledTasks: publicProcedure.mutation(async ({ ctx }) => {
+          const authHeader = ctx.req?.headers?.["authorization"] || void 0;
+          const isAuthorizedCron = isAuthorizedCronRequest(authHeader, process.env.CRON_SECRET);
           if (!isAuthorizedCron) {
             throw new TRPCError2({
               code: "UNAUTHORIZED",
@@ -7580,6 +7597,7 @@ async function handleGitHubOAuthCallback(req, res) {
 // api/hanna.ts
 init_context();
 init_routers();
+init_cronAuth();
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 function respond(res, status, payload) {
   const target = typeof res.status === "function" ? res.status(status) : res;
@@ -7657,12 +7675,9 @@ async function handler(req, res) {
       return respond(res, 200, await handleMcpRequest(requestBody(req)));
     }
     if (path2 === "/api/cron/execute-tasks" || path2 === "/cron/execute-tasks") {
-      const cronSecret = process.env.CRON_SECRET;
       const headers = req.headers || {};
-      const authHeader = typeof headers.authorization === "string" ? headers.authorization : "";
-      const cronHeader = headers["x-vercel-cron"];
-      const isAuthorized = Boolean(cronHeader) || cronSecret && authHeader === `Bearer ${cronSecret}` || cronSecret && new URLSearchParams((req.url || "").split("?")[1] || "").get("cronSecret") === cronSecret;
-      if (!isAuthorized) {
+      const authHeader = typeof headers.authorization === "string" ? headers.authorization : void 0;
+      if (!isAuthorizedCronRequest(authHeader, process.env.CRON_SECRET)) {
         return respond(res, 401, { error: "Unauthorized cron execution request." });
       }
       const { runDueTasksAcrossAllUsers: runDueTasksAcrossAllUsers2 } = await Promise.resolve().then(() => (init_taskDb(), taskDb_exports));
