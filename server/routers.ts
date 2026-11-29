@@ -50,7 +50,7 @@ import {
   saveConversation,
   saveProfile,
 } from "./firestore";
-import { consumeDailyTokens, getDailyQuota, type HannaTier } from "./usage";
+import { consumeDailyTokens, getDailyQuota, settleDailyTokenReservation, type HannaTier } from "./usage";
 import { performAiHealthCheck } from "./aiHealth";
 import { analyzePromptIntent } from "../api/chat/route";
 import {
@@ -62,6 +62,24 @@ import {
 } from "./contributorsDb";
 
 import { TRPCError } from "@trpc/server";
+import {
+  ANTIGRAVITY_AGENT_ID,
+  ANTIGRAVITY_MODEL_ID,
+  cancelAntigravityTask,
+  continueAntigravityTask,
+  getAntigravityTask,
+  normalizePublicGitHubRepository,
+  redactAntigravityText,
+  startAntigravityTask,
+} from "./antigravity";
+import {
+  getCodingTask,
+  listCodingTasks,
+  saveCodingTask,
+  type CodingTaskRecord,
+} from "./antigravityStore";
+import { assertVerifiedAntigravityUser } from "./antigravityAuth";
+import { randomUUID } from "node:crypto";
 
 type AgentConnectorTool = {
   connector: ConnectorId;
@@ -429,6 +447,189 @@ export const appRouter = router({
             message: "The provider rejected the key or endpoint.",
           };
         }
+      }),
+  }),
+  codingEngine: router({
+    status: protectedProcedure.query(async ({ ctx }) => {
+      await assertVerifiedAntigravityUser(ctx.req, ctx.user.openId);
+      const savedGemini = await getProviderCredentialById(ctx.user.id, "gemini");
+      const configured = Boolean(savedGemini?.apiKey || process.env.GEMINI_API_KEY?.trim());
+      return {
+        provider: "Google Antigravity managed agent",
+        agentId: ANTIGRAVITY_AGENT_ID,
+        model: ANTIGRAVITY_MODEL_ID,
+        apiVersion: "v1beta",
+        keyConfigured: configured,
+        entitlementVerified: false,
+        repositoryAccess: "public-github-only",
+        note: configured
+          ? "A server-side Gemini key is available. Managed-agent entitlement and billing are not verified until Google accepts an interaction."
+          : "Connect a Gemini API key in Hanna Settings or configure GEMINI_API_KEY on the server.",
+      };
+    }),
+    list: protectedProcedure.query(async ({ ctx }) => {
+      await assertVerifiedAntigravityUser(ctx.req, ctx.user.openId);
+      const ownerId = await resolveCanonicalUserId(ctx.user.openId);
+      return listCodingTasks(ownerId);
+    }),
+    start: protectedProcedure
+      .input(z.object({
+        repository: z.string().min(1).max(300),
+        branch: z.string().max(100).optional(),
+        request: z.string().min(1).max(8_000),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        await assertVerifiedAntigravityUser(ctx.req, ctx.user.openId);
+        const ownerId = await resolveCanonicalUserId(ctx.user.openId);
+        await listCodingTasks(ownerId);
+        const repository = normalizePublicGitHubRepository(input.repository);
+        const credential = await getProviderCredentialById(ctx.user.id, "gemini");
+        const apiKey = credential?.apiKey || process.env.GEMINI_API_KEY?.trim() || "";
+        if (!apiKey) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Connect a Gemini API key before starting an Antigravity task." });
+        const quota = getDailyQuota(ownerId, "lite");
+        const tokenBudget = Math.min(2_000, quota.remaining);
+        if (tokenBudget < 256) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: `Daily Hanna Lite allowance is too low to reserve an Antigravity run. Remaining: ${quota.remaining}; reset: ${quota.resetAt}.` });
+        const reservation = consumeDailyTokens(ownerId, tokenBudget, "lite");
+        if (!reservation.allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Daily Hanna Lite token allowance is exhausted." });
+        const taskId = randomUUID();
+        const timestamp = new Date().toISOString();
+        let record: CodingTaskRecord = {
+          id: taskId,
+          ownerId,
+          repository,
+          branch: input.branch?.trim(),
+          title: redactAntigravityText(input.request).slice(0, 160),
+          status: "starting",
+          interactionId: `pending:${taskId}`,
+          agentId: ANTIGRAVITY_AGENT_ID,
+          model: ANTIGRAVITY_MODEL_ID,
+          outputText: "",
+          tokenBudget,
+          reservationTokens: tokenBudget,
+          reservationId: taskId,
+          creditSettled: false,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+        try {
+          await saveCodingTask(record);
+        } catch {
+          settleDailyTokenReservation(ownerId, taskId, tokenBudget, 0, "lite");
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Durable task storage is unavailable; no Antigravity task was started." });
+        }
+        let started;
+        try {
+          started = await startAntigravityTask({
+            apiKey,
+            repository,
+            branch: input.branch,
+            request: input.request,
+            maxTotalTokens: tokenBudget,
+          });
+        } catch (error) {
+          settleDailyTokenReservation(ownerId, taskId, tokenBudget, 0, "lite");
+          const message = error instanceof Error ? error.message : "Antigravity could not start this task.";
+          record = { ...record, status: "failed", outputText: redactAntigravityText(message), creditSettled: true, updatedAt: new Date().toISOString() };
+          await saveCodingTask(record).catch(() => undefined);
+          throw new TRPCError({ code: "BAD_GATEWAY", message: redactAntigravityText(message).slice(0, 500) });
+        }
+        const creditSettled = started.status !== "in_progress";
+        if (creditSettled) settleDailyTokenReservation(ownerId, taskId, tokenBudget, started.totalTokens, "lite");
+        const updated: CodingTaskRecord = {
+          ...record,
+          status: started.status,
+          interactionId: started.interactionId,
+          environmentId: started.environmentId,
+          agentId: started.agentId,
+          model: started.model,
+          outputText: started.outputText,
+          reportedTokens: started.totalTokens,
+          creditSettled,
+          updatedAt: new Date().toISOString(),
+        };
+        try {
+          await saveCodingTask(updated);
+        } catch {
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Antigravity may have started, but Hanna could not save its interaction ID. Do not retry this task until its status is recovered." });
+        }
+        return updated;
+      }),
+    poll: protectedProcedure
+      .input(z.object({ taskId: z.string().uuid() }))
+      .mutation(async ({ ctx, input }) => {
+        await assertVerifiedAntigravityUser(ctx.req, ctx.user.openId);
+        const ownerId = await resolveCanonicalUserId(ctx.user.openId);
+        const record = await getCodingTask(ownerId, input.taskId);
+        if (!record) throw new TRPCError({ code: "NOT_FOUND", message: "Coding task not found." });
+        if (record.status !== "in_progress") return record;
+        const credential = await getProviderCredentialById(ctx.user.id, "gemini");
+        const apiKey = credential?.apiKey || process.env.GEMINI_API_KEY?.trim() || "";
+        if (!apiKey) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The Gemini API key is no longer available." });
+        const result = await getAntigravityTask(apiKey, record.interactionId);
+        const creditSettled = result.status !== "in_progress";
+        if (creditSettled && !record.creditSettled) {
+          settleDailyTokenReservation(ownerId, record.reservationId || `${record.id}:${record.interactionId}`, record.reservationTokens ?? record.tokenBudget, result.totalTokens ?? record.reportedTokens, "lite");
+        }
+        const updated = { ...record, status: result.status, environmentId: result.environmentId || record.environmentId, outputText: result.outputText || record.outputText, reportedTokens: result.totalTokens ?? record.reportedTokens, creditSettled: record.creditSettled || creditSettled, updatedAt: new Date().toISOString() };
+        await saveCodingTask(updated);
+        return updated;
+      }),
+    continue: protectedProcedure
+      .input(z.object({ taskId: z.string().uuid(), request: z.string().min(1).max(8_000) }))
+      .mutation(async ({ ctx, input }) => {
+        await assertVerifiedAntigravityUser(ctx.req, ctx.user.openId);
+        const ownerId = await resolveCanonicalUserId(ctx.user.openId);
+        const record = await getCodingTask(ownerId, input.taskId);
+        if (!record) throw new TRPCError({ code: "NOT_FOUND", message: "Coding task not found." });
+        if (!record.environmentId || !["completed", "incomplete"].includes(record.status)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This task has no resumable completed Antigravity environment." });
+        const credential = await getProviderCredentialById(ctx.user.id, "gemini");
+        const apiKey = credential?.apiKey || process.env.GEMINI_API_KEY?.trim() || "";
+        if (!apiKey) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Connect a Gemini API key before resuming." });
+        const quota = getDailyQuota(ownerId, "lite");
+        const tokenBudget = Math.min(2_000, quota.remaining);
+        if (tokenBudget < 256 || !consumeDailyTokens(ownerId, tokenBudget, "lite").allowed) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Daily Hanna Lite allowance cannot cover another Antigravity run." });
+        const reservationId = `${record.id}:${randomUUID()}`;
+        const startingRecord: CodingTaskRecord = { ...record, status: "starting", tokenBudget: record.tokenBudget + tokenBudget, reservationTokens: tokenBudget, reservationId, creditSettled: false, updatedAt: new Date().toISOString() };
+        try {
+          await saveCodingTask(startingRecord);
+        } catch {
+          settleDailyTokenReservation(ownerId, reservationId, tokenBudget, 0, "lite");
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Durable task storage is unavailable; the Antigravity session was not resumed." });
+        }
+        let result;
+        try {
+          result = await continueAntigravityTask({ apiKey, previousInteractionId: record.interactionId, environmentId: record.environmentId, request: input.request, repository: record.repository, maxTotalTokens: tokenBudget });
+        } catch (error) {
+          settleDailyTokenReservation(ownerId, reservationId, tokenBudget, 0, "lite");
+          const message = error instanceof Error ? error.message : "Antigravity could not resume this task.";
+          await saveCodingTask({ ...record, outputText: `${record.outputText}\n\nResume failed: ${redactAntigravityText(message)}`, updatedAt: new Date().toISOString() }).catch(() => undefined);
+          throw new TRPCError({ code: "BAD_GATEWAY", message: redactAntigravityText(message).slice(0, 500) });
+        }
+        const creditSettled = result.status !== "in_progress";
+        if (creditSettled) settleDailyTokenReservation(ownerId, reservationId, tokenBudget, result.totalTokens, "lite");
+        const updated: CodingTaskRecord = { ...startingRecord, interactionId: result.interactionId, environmentId: result.environmentId || record.environmentId, status: result.status, outputText: result.outputText, reportedTokens: result.totalTokens ?? record.reportedTokens, creditSettled, updatedAt: new Date().toISOString() };
+        await saveCodingTask(updated);
+        return updated;
+      }),
+    cancel: protectedProcedure
+      .input(z.object({ taskId: z.string().uuid() }))
+      .mutation(async ({ ctx, input }) => {
+        await assertVerifiedAntigravityUser(ctx.req, ctx.user.openId);
+        const ownerId = await resolveCanonicalUserId(ctx.user.openId);
+        const record = await getCodingTask(ownerId, input.taskId);
+        if (!record) throw new TRPCError({ code: "NOT_FOUND", message: "Coding task not found." });
+        if (record.status !== "in_progress") return record;
+        const credential = await getProviderCredentialById(ctx.user.id, "gemini");
+        const apiKey = credential?.apiKey || process.env.GEMINI_API_KEY?.trim() || "";
+        if (!apiKey) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The Gemini API key is no longer available." });
+        const result = await cancelAntigravityTask(apiKey, record.interactionId);
+        const creditSettled = result.status !== "in_progress";
+        if (creditSettled && !record.creditSettled) {
+          settleDailyTokenReservation(ownerId, record.reservationId || `${record.id}:${record.interactionId}`, record.reservationTokens ?? record.tokenBudget, result.totalTokens ?? record.reportedTokens, "lite");
+        }
+        const updated = { ...record, status: result.status, outputText: result.outputText || record.outputText, reportedTokens: result.totalTokens ?? record.reportedTokens, creditSettled: record.creditSettled || creditSettled, updatedAt: new Date().toISOString() };
+        await saveCodingTask(updated);
+        return updated;
       }),
   }),
   integrations: router({

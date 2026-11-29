@@ -76,6 +76,7 @@ import ProjectsPage, { type Project } from "./ProjectsPage";
 import ScheduleTaskPage from "./ScheduleTaskPage";
 import FilesPage, { addStoredFiles, getFileTypeBadgeLabel, type StoredFileItem } from "./FilesPage";
 import ManusPage from "./ManusPage";
+import AntigravityPage from "./AntigravityPage";
 import { useChatWorkflow, type AgentTraceItem } from "@/hooks/useChatWorkflow";
 import {
   getUserCredits,
@@ -108,7 +109,8 @@ type Page =
   | "projects"
   | "schedule"
   | "files"
-  | "manus";
+  | "manus"
+  | "antigravity";
 
 type ToolKey =
   | "Web Search"
@@ -956,6 +958,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
   const sidebarNav = [
     { icon: Plus, label: "New task", action: createChat, page: "chat" as Page },
     { icon: FolderUp, label: "Files", page: "files" as Page },
+    { icon: Bot, label: "Antigravity Coding", page: "antigravity" as Page },
     { icon: Calendar, label: "Schedule Task", page: "schedule" as Page },
     { icon: FolderKanban, label: "Projects", page: "projects" as Page },
     { icon: Sparkles, label: "Upgrade Plan", page: "upgrade" as Page },
@@ -1654,6 +1657,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
       case "contributors": content = <ContributorsPage onBack={handleBack} />; break;
       case "files": content = <FilesPage onBack={handleBack} />; break;
       case "manus": content = <ManusPage onBack={handleBack} />; break;
+      case "antigravity": content = <AntigravityPage onBack={handleBack} />; break;
       case "projects":
         content = (
           <ProjectsPage
