@@ -340,6 +340,8 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const [isDetachedFromBottom, setIsDetachedFromBottom] = useState(false);
 
   const activeChat = useMemo(() => chats.find(c => c.id === activeChatId) ?? chats[0], [activeChatId, chats]);
   const activeChatIdRef = useRef(activeChatId);
@@ -726,10 +728,27 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
     }
   };
 
-  // Auto-scroll chat window smoothly as new text generates or message arrives
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeChat.messages, chatWorkflow.streamingText, isThinking]);
+    const container = chatScrollRef.current;
+    if (!container) return;
+    const handleScroll = () => {
+      const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+      setIsDetachedFromBottom(distanceFromBottom > 96);
+    };
+    container.addEventListener("scroll", handleScroll, { passive: true });
+    handleScroll();
+    return () => container.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  // Keep streaming pinned only while the reader is already near the bottom.
+  useEffect(() => {
+    if (!isDetachedFromBottom) messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [activeChat.messages, chatWorkflow.streamingText, isThinking, isDetachedFromBottom]);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    setIsDetachedFromBottom(false);
+  };
 
   const submitMessage = async () => {
     const text = composer.trim();
@@ -1151,7 +1170,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
           </div>
         </div>
       </header>
-      <div className="workspace-body custom-scroll">
+      <div ref={chatScrollRef} className="workspace-body custom-scroll">
         <div className={`conversation-stage ${hasMessages ? "has-messages" : "is-empty"}`}>
           {!hasMessages ? (
             showSuggestedPrompts && (
@@ -1353,6 +1372,11 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
               )}
               <div ref={messagesEndRef} />
             </div>
+          )}
+          {hasMessages && isDetachedFromBottom && (
+            <button type="button" className="scroll-to-bottom-button" onClick={scrollToBottom} aria-label="Scroll to latest message" title="Scroll to latest message">
+              <ChevronDown size={16} />
+            </button>
           )}
         </div>
       </div>

@@ -553,8 +553,6 @@ export async function executeRouteBLoop(
       { maxSteps: 6, maxToolCalls: 6, timeoutMs: 45_000 }
     );
 
-    sendSSE("trace", { stage: "synthesize", detail: "Synthesizing dynamic markdown component breakdown..." });
-
     if (
       execution.status === "failed" ||
       (execution.status !== "waiting_for_confirmation" && !execution.response)
@@ -617,15 +615,6 @@ export async function executeRouteBLoop(
     }
 
     const finalResponse = execution.response || "";
-
-    // Emit dynamic markdown component breakdown card
-    sendSSE("markdown_card", {
-      type: "agent_breakdown",
-      title: "Agentic Loop Execution Summary",
-      steps: basePlan.steps,
-      toolsUsed: connectedSummaries.map(c => c.connector),
-      trace: buildAgentTrace(basePlan),
-    });
 
     // Stream final text tokens
     const chunkSize = 16;

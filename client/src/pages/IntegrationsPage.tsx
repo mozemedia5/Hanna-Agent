@@ -52,11 +52,7 @@ const categoryMap: Record<string, string[]> = {
     "stitch",
     "v0",
     "lovable",
-    "openai",
-    "anthropic",
     "gemini",
-    "openrouter",
-    "perplexity",
   ],
   "Productivity & Knowledge": [
     "google-workspace",
@@ -107,6 +103,11 @@ const categoryMap: Record<string, string[]> = {
     "mcp-custom",
   ],
 };
+
+// Model providers are routed by Hanna, not treated as workspace plugins.
+// Keep their server adapters available for legacy credentials, but remove them from this catalog.
+const HIDDEN_PROVIDER_CONNECTORS = new Set(["openai", "anthropic", "openrouter", "perplexity"]);
+const visibleIntegrations = integrations.filter(integration => !HIDDEN_PROVIDER_CONNECTORS.has(integration.id));
 
 type IntegrationsPageProps = {
   onBack?: () => void;
@@ -223,9 +224,9 @@ export default function IntegrationsPage({ onBack, onTryOut }: IntegrationsPageP
   };
 
   const filteredIntegrations = useMemo(() => {
-    if (!searchQuery.trim()) return integrations;
+    if (!searchQuery.trim()) return visibleIntegrations;
     const q = searchQuery.toLowerCase();
-    return integrations.filter(
+    return visibleIntegrations.filter(
       i =>
         i.name.toLowerCase().includes(q) ||
         i.description.toLowerCase().includes(q)
@@ -482,7 +483,7 @@ export default function IntegrationsPage({ onBack, onTryOut }: IntegrationsPageP
               </Button>
             </div>
           )}
-          {connected.length > 0 && searchQuery && integrations.filter(i => connected.includes(i.id) && (i.name.toLowerCase().includes(searchQuery.toLowerCase()) || i.description.toLowerCase().includes(searchQuery.toLowerCase()))).length === 0 && (
+          {connected.length > 0 && searchQuery && visibleIntegrations.filter(i => connected.includes(i.id) && (i.name.toLowerCase().includes(searchQuery.toLowerCase()) || i.description.toLowerCase().includes(searchQuery.toLowerCase()))).length === 0 && (
             <div className="page-empty">
               No connected plugins matching "{searchQuery}"
             </div>

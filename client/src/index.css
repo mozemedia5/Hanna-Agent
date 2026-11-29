@@ -5654,3 +5654,29 @@ html.dark .integration-card-status.is-connected { color: #8fdaa4; }
 .is-shimmering { color: transparent !important; background: linear-gradient(100deg, var(--text-tertiary) 15%, var(--text-primary) 38%, var(--text-tertiary) 60%); background-size: 220% 100%; background-clip: text; -webkit-background-clip: text; animation: execution-shimmer 2.2s ease-in-out infinite; }
 @keyframes execution-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .execution-spin, .is-shimmering { animation: none !important; } }
+
+
+.scroll-to-bottom-button {
+  position: sticky;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: -52px auto 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-floating);
+  cursor: pointer;
+  transition: transform 150ms ease, background 150ms ease;
+}
+.scroll-to-bottom-button:hover {
+  background: var(--surface-hover);
+  transform: translateX(-50%) translateY(-2px);
+}

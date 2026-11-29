@@ -5922,7 +5922,6 @@ ${JSON.stringify(state.toolResults, null, 2)}` : "";
       registry,
       { maxSteps: 6, maxToolCalls: 6, timeoutMs: 45e3 }
     );
-    sendSSE("trace", { stage: "synthesize", detail: "Synthesizing dynamic markdown component breakdown..." });
     if (execution.status === "failed" || execution.status !== "waiting_for_confirmation" && !execution.response) {
       sendSSE("error", {
         success: false,
@@ -5979,13 +5978,6 @@ ${JSON.stringify(state.toolResults, null, 2)}` : "";
       return;
     }
     const finalResponse = execution.response || "";
-    sendSSE("markdown_card", {
-      type: "agent_breakdown",
-      title: "Agentic Loop Execution Summary",
-      steps: basePlan.steps,
-      toolsUsed: connectedSummaries.map((c) => c.connector),
-      trace: buildAgentTrace(basePlan)
-    });
     const chunkSize = 16;
     for (let i = 0; i < finalResponse.length; i += chunkSize) {
       sendSSE("token", { chunk: finalResponse.slice(i, i + chunkSize) });

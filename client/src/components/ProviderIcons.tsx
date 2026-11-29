@@ -648,8 +648,16 @@ function BrandfetchIcon({ name, size, className }: { name: string; size: number;
 }
 
 export function renderBrandIcon(name: string, size = 18, className = ""): React.ReactElement {
+  const localIcon = renderLocalBrandIcon(name, size, className);
+  // Prefer bundled official Simple Icons and Google connector assets so the catalog is
+  // stable, fast, and does not depend on a third-party image CDN.
+  if (name.trim()) {
+    const lower = name.toLowerCase();
+    const hasLocalBrand = /github|google|gmail|shopify|slack|instagram|tiktok|canva|pinterest|vercel|youtube|facebook|whatsapp|stripe|notion|airtable|jira|salesforce|dropbox|zoom|docker|firebase|supabase|gitlab|netlify|heroku|cloudflare|asana|clickup|hubspot|mailchimp|twilio|zapier|trello|wordpress|xero|paypal|perplexity|openai|anthropic|gemini|hugging|meta|google|linkedin/.test(lower);
+    if (hasLocalBrand) return localIcon;
+  }
   const domain = brandfetchDomain(name);
-  if (!domain) return renderLocalBrandIcon(name, size, className);
+  if (!domain) return localIcon;
   return (
     <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
       <BrandfetchIcon name={name} size={size} className={className} />

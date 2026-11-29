@@ -62,21 +62,12 @@ export type ApprovalRequest = {
   expiresAt: string;
 };
 
-export type MarkdownCardPayload = {
-  type: string;
-  title: string;
-  steps?: string[];
-  toolsUsed?: string[];
-  trace?: AgentTraceItem[];
-};
-
 export type ChatWorkflowState = {
   status: WorkflowStatus;
   intent: IntentAnalysisResult | null;
   plan: AgentPlanDetails | null;
   trace: AgentTraceItem[];
   toolLogs: ToolLogItem[];
-  markdownCards: MarkdownCardPayload[];
   streamingText: string;
   error: string | null;
   model: string | null;
@@ -90,7 +81,6 @@ export function useChatWorkflow() {
     plan: null,
     trace: [],
     toolLogs: [],
-    markdownCards: [],
     streamingText: "",
     error: null,
     model: null,
@@ -110,7 +100,6 @@ export function useChatWorkflow() {
       plan: null,
       trace: [],
       toolLogs: [],
-      markdownCards: [],
       streamingText: "",
       error: null,
       model: null,
@@ -142,7 +131,6 @@ export function useChatWorkflow() {
         plan: null,
         trace: [],
         toolLogs: [],
-        markdownCards: [],
         streamingText: "",
         error: null,
         model: null,
@@ -278,13 +266,6 @@ export function useChatWorkflow() {
                     }
                     return log;
                   }),
-                }));
-                break;
-
-              case "markdown_card":
-                setState(prev => ({
-                  ...prev,
-                  markdownCards: [...prev.markdownCards, data],
                 }));
                 break;
 
