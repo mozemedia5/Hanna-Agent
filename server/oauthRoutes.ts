@@ -435,19 +435,24 @@ export async function handleGitHubOAuthCallback(req: ExpressRequest, res: Expres
     const userRes = await fetch("https://api.github.com/user", {
       headers: {
         Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Hanna-Agent",
       },
     });
-
-    let githubUsername = "";
-    if (userRes.ok) {
-      const userData = await userRes.json();
-      githubUsername = userData.login || "";
-    }
+    if (!userRes.ok) throw new Error("GitHub account verification failed.");
+    const userData = await userRes.json();
+    const reposProbe = await fetch("https://api.github.com/user/repos?affiliation=owner%2Ccollaborator%2Corganization_member&per_page=1", {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Hanna-Agent" },
+    });
+    if (!reposProbe.ok && (reposProbe.status === 401 || reposProbe.status === 403)) throw new Error("GitHub repository access was not granted to this authorization.");
+    const grantedScopes = userRes.headers.get("x-oauth-scopes") || reposProbe.headers.get("x-oauth-scopes") || "";
 
     await saveConnectorCredential(canonicalUserId, "github", {
       access_token: accessToken,
-      username: githubUsername,
+      username: userData.login || "",
+      granted_scopes: grantedScopes,
+      repository_access_verified: String(reposProbe.ok),
       is_connected: "true",
       verified: "true",
     });

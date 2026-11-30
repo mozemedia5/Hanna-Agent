@@ -2841,6 +2841,123 @@ var init_integrations = __esm({
   }
 });
 
+// server/githubAdapter.ts
+function tokenFrom(credential) {
+  const token = credential.values.access_token || credential.values.oauthToken;
+  if (!token) throw new Error("GitHub is not connected. Reconnect GitHub and authorize repository access.");
+  return token;
+}
+function repoName(parameters) {
+  const fullName = String(parameters.fullName ?? parameters.repository ?? "").trim();
+  const [owner, repo, ...extra] = fullName.split("/");
+  if (!owner || !repo || extra.length) throw new Error("GitHub repository must be supplied as owner/repository.");
+  return { owner: encodeURIComponent(owner), repo: encodeURIComponent(repo) };
+}
+function safePath(path2) {
+  const value = String(path2 ?? "").trim().replace(/^\/+/, "");
+  if (!value || value.split("/").some((part) => part === ".." || part === ".")) throw new Error("A safe repository path is required.");
+  return value.split("/").map(encodeURIComponent).join("/");
+}
+function nextPage(link) {
+  const match = link?.match(/<([^>]+)>;\s*rel="next"/);
+  return match?.[1];
+}
+async function executeGitHubAction(credential, input, fetcher = fetch) {
+  const token = tokenFrom(credential);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "Hanna-Agent"
+  };
+  const apiGet = async (url) => {
+    const response = await fetcher(url, { headers });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) throw new Error("GitHub rejected the credential or required repository scope.");
+      if (response.status === 404) throw new Error("GitHub repository or resource was not found, or is not accessible to this account.");
+      throw new Error(`GitHub returned an unsuccessful response (${response.status}).`);
+    }
+    return { body: await response.json(), response };
+  };
+  const apiWrite = async (url, body) => {
+    const response = await fetcher(url, { method: "PUT", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) throw new Error("GitHub rejected the credential or write permission.");
+      throw new Error(`GitHub returned an unsuccessful response (${response.status}).`);
+    }
+    return response.json();
+  };
+  if (input.action === "list_repos") {
+    const requested = Math.min(Math.max(Number(input.parameters.limit ?? 1e4), 1), 1e4);
+    const visibility = input.parameters.visibility === "public" || input.parameters.visibility === "private" ? String(input.parameters.visibility) : "all";
+    const results = [];
+    let url = `https://api.github.com/user/repos?affiliation=owner%2Ccollaborator%2Corganization_member&visibility=${visibility}&sort=updated&direction=desc&per_page=100&page=1`;
+    while (url && results.length < requested) {
+      const page = await apiGet(url);
+      if (!Array.isArray(page.body) || page.body.length === 0) break;
+      results.push(...page.body);
+      url = nextPage(page.response.headers.get("link")) ?? "";
+    }
+    const repositories = results.slice(0, requested).map((repo2) => ({
+      id: repo2.id,
+      fullName: repo2.full_name,
+      name: repo2.name,
+      owner: repo2.owner?.login,
+      private: repo2.private,
+      defaultBranch: repo2.default_branch,
+      description: repo2.description,
+      htmlUrl: repo2.html_url,
+      permissions: repo2.permissions ? { admin: repo2.permissions.admin, push: repo2.permissions.push, pull: repo2.permissions.pull } : void 0,
+      updatedAt: repo2.updated_at
+    }));
+    return { action: input.action, summary: `Retrieved ${repositories.length} accessible GitHub repositories across owned, collaborator, and organization memberships.`, verification: { status: "verified", detail: "GitHub returned paginated repository data for the authenticated user." }, data: { repositories, total: repositories.length } };
+  }
+  const { owner, repo } = repoName(input.parameters);
+  const base = `https://api.github.com/repos/${owner}/${repo}`;
+  if (input.action === "get_repo") {
+    const result2 = await apiGet(base);
+    return { action: input.action, summary: `Retrieved metadata for ${result2.body.full_name}.`, verification: { status: "verified", detail: "GitHub returned repository metadata." }, data: result2.body };
+  }
+  if (input.action === "list_branches") {
+    const result2 = await apiGet(`${base}/branches?per_page=${Math.min(Math.max(Number(input.parameters.limit ?? 100), 1), 100)}`);
+    return { action: input.action, summary: `Retrieved ${result2.body.length} branch(es) from ${owner}/${repo}.`, verification: { status: "verified", detail: "GitHub returned repository branches." }, data: result2.body };
+  }
+  if (input.action === "get_tree") {
+    const ref = String(input.parameters.ref ?? "HEAD");
+    const result2 = await apiGet(`${base}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
+    return { action: input.action, summary: `Retrieved the source tree for ${owner}/${repo}.`, verification: { status: "verified", detail: "GitHub returned the repository git tree." }, data: result2.body };
+  }
+  if (input.action === "read_file") {
+    const result2 = await apiGet(`${base}/contents/${safePath(input.parameters.path)}${input.parameters.ref ? `?ref=${encodeURIComponent(String(input.parameters.ref))}` : ""}`);
+    const content2 = typeof result2.body.content === "string" ? Buffer.from(result2.body.content.replace(/\n/g, ""), "base64").toString("utf8") : void 0;
+    return { action: input.action, summary: `Read ${String(input.parameters.path)} from ${owner}/${repo}.`, verification: { status: "verified", detail: "GitHub returned the requested repository file." }, data: { ...result2.body, content: content2 } };
+  }
+  if (input.action === "search_code") {
+    const query = String(input.parameters.query ?? "").trim();
+    if (!query) throw new Error("A code search query is required.");
+    const q = `${query} repo:${decodeURIComponent(owner)}/${decodeURIComponent(repo)}`;
+    const result2 = await apiGet(`https://api.github.com/search/code?q=${encodeURIComponent(q)}&per_page=${Math.min(Math.max(Number(input.parameters.limit ?? 30), 1), 100)}`);
+    return { action: input.action, summary: `Found ${result2.body.total_count ?? result2.body.items?.length ?? 0} code search result(s) in ${owner}/${repo}.`, verification: { status: "verified", detail: "GitHub returned authenticated code-search results." }, data: result2.body };
+  }
+  if (input.action === "list_commits") {
+    const result2 = await apiGet(`${base}/commits?per_page=${Math.min(Math.max(Number(input.parameters.limit ?? 30), 1), 100)}${input.parameters.ref ? `&sha=${encodeURIComponent(String(input.parameters.ref))}` : ""}`);
+    return { action: input.action, summary: `Retrieved ${result2.body.length} commit(s) from ${owner}/${repo}.`, verification: { status: "verified", detail: "GitHub returned repository commit history." }, data: result2.body };
+  }
+  const path2 = safePath(input.parameters.path);
+  const content = String(input.parameters.content ?? "");
+  if (!content) throw new Error("File content is required for a GitHub write.");
+  const current = await apiGet(`${base}/contents/${path2}${input.parameters.branch ? `?ref=${encodeURIComponent(String(input.parameters.branch))}` : ""}`).catch(() => ({ body: void 0, response: void 0 }));
+  const payload = { message: String(input.parameters.message ?? `Update ${input.parameters.path}`), content: Buffer.from(content, "utf8").toString("base64"), branch: input.parameters.branch ? String(input.parameters.branch) : void 0 };
+  if (current.body?.sha) payload.sha = current.body.sha;
+  const result = await apiWrite(`${base}/contents/${path2}`, payload);
+  return { action: input.action, summary: `Committed the approved update to ${owner}/${repo}:${input.parameters.path}.`, verification: { status: "verified", detail: "GitHub returned the created commit and file content metadata." }, data: result };
+}
+var init_githubAdapter = __esm({
+  "server/githubAdapter.ts"() {
+    "use strict";
+  }
+});
+
 // server/connectorAdapters.ts
 function safeError(status, service) {
   if (status === 401 || status === 403)
@@ -3106,46 +3223,25 @@ async function executeConnectorAction(credential, action, fetcher = fetch) {
       data: { channel: result.channel, ts: result.ts }
     };
   }
+  if (action.connector === "github" && ["list_repos", "get_repo", "list_branches", "get_tree", "read_file", "search_code", "list_commits", "write_file"].includes(action.action)) {
+    const result = await executeGitHubAction(credential, { action: action.action, parameters: action.parameters }, fetcher);
+    return { connector: "github", ...result };
+  }
   if (action.connector === "github" && action.action === "github_overview") {
+    const result = await executeGitHubAction(credential, { action: "list_repos", parameters: { limit: 5 } }, fetcher);
+    const repositories = result.data.repositories ?? [];
     const token = credential.values.access_token || credential.values.oauthToken || "";
-    if (!token) throw new Error("GitHub is not connected. Reconnect GitHub and authorize repository access.");
     const apiGet = async (url) => {
-      const response = await fetcher(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Hanna-Agent"
-        }
-      });
+      const response = await fetcher(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Hanna-Agent" } });
       if (!response.ok) throw new Error(safeError(response.status, "GitHub"));
       return response.json();
     };
-    const parameters = action.parameters;
-    const limit = Math.min(Math.max(Number(parameters.repositoryCount ?? 5), 1), 5);
-    const repositories = await apiGet(`https://api.github.com/user/repos?sort=updated&per_page=${limit}&type=owner`);
     const overview = await Promise.all(repositories.map(async (repo) => {
-      const repoPath = String(repo.full_name).split("/").map(encodeURIComponent).join("/");
-      const [issues, pullRequests] = await Promise.all([
-        apiGet(`https://api.github.com/repos/${repoPath}/issues?state=open&per_page=10`),
-        apiGet(`https://api.github.com/repos/${repoPath}/pulls?state=open&per_page=10`)
-      ]);
-      return {
-        name: repo.full_name,
-        description: repo.description,
-        url: repo.html_url,
-        updatedAt: repo.updated_at,
-        openIssues: issues.filter((issue) => !issue.pull_request).map((issue) => ({ number: issue.number, title: issue.title, url: issue.html_url, createdAt: issue.created_at, labels: issue.labels?.map((label) => label.name) ?? [] })),
-        openPullRequests: pullRequests.map((pr) => ({ number: pr.number, title: pr.title, url: pr.html_url, updatedAt: pr.updated_at, draft: pr.draft }))
-      };
+      const repoPath = String(repo.fullName).split("/").map(encodeURIComponent).join("/");
+      const [issues, pullRequests] = await Promise.all([apiGet(`https://api.github.com/repos/${repoPath}/issues?state=open&per_page=10`), apiGet(`https://api.github.com/repos/${repoPath}/pulls?state=open&per_page=10`)]);
+      return { name: repo.fullName, description: repo.description, url: repo.htmlUrl, updatedAt: repo.updatedAt, openIssues: issues.filter((issue) => !issue.pull_request).map((issue) => ({ number: issue.number, title: issue.title, url: issue.html_url, createdAt: issue.created_at, labels: issue.labels?.map((label) => label.name) ?? [] })), openPullRequests: pullRequests.map((pr) => ({ number: pr.number, title: pr.title, url: pr.html_url, updatedAt: pr.updated_at, draft: pr.draft })) };
     }));
-    return {
-      connector: "github",
-      action: action.action,
-      summary: `Reviewed ${overview.length} GitHub repositories with live issue and pull-request data.`,
-      verification: { status: "verified", detail: "GitHub API returned the account's repositories, issues, and pull requests." },
-      data: { repositories: overview, total: overview.length }
-    };
+    return { connector: "github", action: action.action, summary: `Reviewed ${overview.length} GitHub repositories with live issue and pull-request data.`, verification: { status: "verified", detail: "GitHub API returned the account's repositories, issues, and pull requests." }, data: { repositories: overview, total: overview.length } };
   }
   if (action.connector === "google-slides") {
     const accessToken = credential.values.access_token;
@@ -3414,6 +3510,7 @@ var SHOPIFY_UCP_AGENT_PROFILE;
 var init_connectorAdapters = __esm({
   "server/connectorAdapters.ts"() {
     "use strict";
+    init_githubAdapter();
     SHOPIFY_UCP_AGENT_PROFILE = "https://shopify.dev/ucp/agent-profiles/examples/2026-08-25/valid-with-capabilities.json";
   }
 });
@@ -6526,7 +6623,14 @@ var init_routers = __esm({
       { connector: "shopify", action: "update_product_title", description: "Update a Shopify product title after explicit user confirmation.", parameters: { type: "object", properties: { productId: { type: "string" }, title: { type: "string" } }, required: ["productId", "title"] }, requiresApproval: true },
       { connector: "slack", action: "list_channels", description: "List channels from the connected Slack workspace.", parameters: { type: "object", properties: { limit: { type: "number" } } }, requiresApproval: false },
       { connector: "slack", action: "send_message", description: "Send a Slack message after explicit user confirmation.", parameters: { type: "object", properties: { channel: { type: "string" }, text: { type: "string" }, threadTs: { type: "string" } }, required: ["channel", "text"] }, requiresApproval: true },
-      { connector: "github", action: "github_overview", description: "Review the most recently updated repositories, open issues, and pull requests available to the connected GitHub account.", parameters: { type: "object", properties: { repositoryCount: { type: "number", description: "Number of recently updated repositories to review (maximum 5)." } } }, requiresApproval: false },
+      { connector: "github", action: "list_repos", description: "List every repository accessible to the connected GitHub user, including owned, collaborator, and organization-member repositories.", parameters: { type: "object", properties: { limit: { type: "number", description: "Maximum repositories to return; pagination is handled automatically." }, visibility: { type: "string", enum: ["all", "public", "private"] } } }, requiresApproval: false },
+      { connector: "github", action: "get_repo", description: "Retrieve metadata and permissions for a selected GitHub repository.", parameters: { type: "object", properties: { fullName: { type: "string", description: "Repository in owner/name format." } }, required: ["fullName"] }, requiresApproval: false },
+      { connector: "github", action: "list_branches", description: "Discover branches in a selected GitHub repository.", parameters: { type: "object", properties: { fullName: { type: "string" }, limit: { type: "number" } }, required: ["fullName"] }, requiresApproval: false },
+      { connector: "github", action: "get_tree", description: "Inspect the complete source tree of a selected GitHub repository.", parameters: { type: "object", properties: { fullName: { type: "string" }, ref: { type: "string", description: "Branch, tag, or commit SHA." } }, required: ["fullName"] }, requiresApproval: false },
+      { connector: "github", action: "read_file", description: "Read a source file from a selected GitHub repository.", parameters: { type: "object", properties: { fullName: { type: "string" }, path: { type: "string" }, ref: { type: "string" } }, required: ["fullName", "path"] }, requiresApproval: false },
+      { connector: "github", action: "search_code", description: "Search source code within a selected GitHub repository.", parameters: { type: "object", properties: { fullName: { type: "string" }, query: { type: "string" }, limit: { type: "number" } }, required: ["fullName", "query"] }, requiresApproval: false },
+      { connector: "github", action: "list_commits", description: "Retrieve commit history for a selected GitHub repository and branch.", parameters: { type: "object", properties: { fullName: { type: "string" }, ref: { type: "string" }, limit: { type: "number" } }, required: ["fullName"] }, requiresApproval: false },
+      { connector: "github", action: "write_file", description: "Create or update a repository file with an explicit approval and a commit message.", parameters: { type: "object", properties: { fullName: { type: "string" }, path: { type: "string" }, content: { type: "string" }, branch: { type: "string" }, message: { type: "string" } }, required: ["fullName", "path", "content", "message"] }, requiresApproval: true },
       { connector: "google-workspace", action: "workspace_search", description: "Search live Google Drive file metadata for relevant Workspace documents and spreadsheets.", parameters: { type: "object", properties: { query: { type: "string", description: "Search query or item title" } } }, requiresApproval: false },
       { connector: "google-drive", action: "drive_search", description: "Search live Google Drive file metadata and return available file links.", parameters: { type: "object", properties: { query: { type: "string", description: "Search query or file name" } } }, requiresApproval: false },
       { connector: "google-docs", action: "docs_read", description: "Find and read the text content of a Google Doc.", parameters: { type: "object", properties: { title: { type: "string", description: "Document title or ID" } } }, requiresApproval: false },
@@ -7573,17 +7677,23 @@ async function handleGitHubOAuthCallback(req, res) {
     const userRes = await fetch("https://api.github.com/user", {
       headers: {
         Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "Hanna-Agent"
       }
     });
-    let githubUsername = "";
-    if (userRes.ok) {
-      const userData = await userRes.json();
-      githubUsername = userData.login || "";
-    }
+    if (!userRes.ok) throw new Error("GitHub account verification failed.");
+    const userData = await userRes.json();
+    const reposProbe = await fetch("https://api.github.com/user/repos?affiliation=owner%2Ccollaborator%2Corganization_member&per_page=1", {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Hanna-Agent" }
+    });
+    if (!reposProbe.ok && (reposProbe.status === 401 || reposProbe.status === 403)) throw new Error("GitHub repository access was not granted to this authorization.");
+    const grantedScopes = userRes.headers.get("x-oauth-scopes") || reposProbe.headers.get("x-oauth-scopes") || "";
     await saveConnectorCredential(canonicalUserId, "github", {
       access_token: accessToken,
-      username: githubUsername,
+      username: userData.login || "",
+      granted_scopes: grantedScopes,
+      repository_access_verified: String(reposProbe.ok),
       is_connected: "true",
       verified: "true"
     });

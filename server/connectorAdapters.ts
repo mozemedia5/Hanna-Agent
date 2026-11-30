@@ -1,4 +1,5 @@
 import type { ConnectorAction, ConnectorCredential } from "./connectorDb";
+import { executeGitHubAction } from "./githubAdapter";
 
 type ServiceResponse = {
   data?: Record<string, any>;
@@ -346,48 +347,27 @@ export async function executeConnectorAction(
     };
   }
 
+  if (action.connector === "github" && ["list_repos", "get_repo", "list_branches", "get_tree", "read_file", "search_code", "list_commits", "write_file"].includes(action.action)) {
+    const result = await executeGitHubAction(credential, { action: action.action as any, parameters: action.parameters }, fetcher);
+    return { connector: "github", ...result };
+  }
+
   if (action.connector === "github" && action.action === "github_overview") {
+    const result = await executeGitHubAction(credential, { action: "list_repos", parameters: { limit: 5 } }, fetcher);
+    const repositories = (result.data as any).repositories ?? [];
     const token = credential.values.access_token || credential.values.oauthToken || "";
-    if (!token) throw new Error("GitHub is not connected. Reconnect GitHub and authorize repository access.");
     const apiGet = async (url: string) => {
-      const response = await fetcher(url, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Hanna-Agent",
-        },
-      });
+      const response = await fetcher(url, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "Hanna-Agent" } });
       if (!response.ok) throw new Error(safeError(response.status, "GitHub"));
       return response.json() as Promise<any>;
     };
-    const parameters = action.parameters as Record<string, unknown>;
-    const limit = Math.min(Math.max(Number(parameters.repositoryCount ?? 5), 1), 5);
-    const repositories = await apiGet(`https://api.github.com/user/repos?sort=updated&per_page=${limit}&type=owner`);
-    const overview = await Promise.all((repositories as any[]).map(async repo => {
-      const repoPath = String(repo.full_name).split("/").map(encodeURIComponent).join("/");
-      const [issues, pullRequests] = await Promise.all([
-        apiGet(`https://api.github.com/repos/${repoPath}/issues?state=open&per_page=10`),
-        apiGet(`https://api.github.com/repos/${repoPath}/pulls?state=open&per_page=10`),
-      ]);
-      return {
-        name: repo.full_name,
-        description: repo.description,
-        url: repo.html_url,
-        updatedAt: repo.updated_at,
-        openIssues: (issues as any[]).filter(issue => !issue.pull_request).map(issue => ({ number: issue.number, title: issue.title, url: issue.html_url, createdAt: issue.created_at, labels: issue.labels?.map((label: any) => label.name) ?? [] })),
-        openPullRequests: (pullRequests as any[]).map(pr => ({ number: pr.number, title: pr.title, url: pr.html_url, updatedAt: pr.updated_at, draft: pr.draft })),
-      };
+    const overview = await Promise.all(repositories.map(async (repo: any) => {
+      const repoPath = String(repo.fullName).split("/").map(encodeURIComponent).join("/");
+      const [issues, pullRequests] = await Promise.all([apiGet(`https://api.github.com/repos/${repoPath}/issues?state=open&per_page=10`), apiGet(`https://api.github.com/repos/${repoPath}/pulls?state=open&per_page=10`)]);
+      return { name: repo.fullName, description: repo.description, url: repo.htmlUrl, updatedAt: repo.updatedAt, openIssues: issues.filter((issue: any) => !issue.pull_request).map((issue: any) => ({ number: issue.number, title: issue.title, url: issue.html_url, createdAt: issue.created_at, labels: issue.labels?.map((label: any) => label.name) ?? [] })), openPullRequests: pullRequests.map((pr: any) => ({ number: pr.number, title: pr.title, url: pr.html_url, updatedAt: pr.updated_at, draft: pr.draft })) };
     }));
-    return {
-      connector: "github",
-      action: action.action,
-      summary: `Reviewed ${overview.length} GitHub repositories with live issue and pull-request data.`,
-      verification: { status: "verified", detail: "GitHub API returned the account's repositories, issues, and pull requests." },
-      data: { repositories: overview, total: overview.length },
-    };
+    return { connector: "github", action: action.action, summary: `Reviewed ${overview.length} GitHub repositories with live issue and pull-request data.`, verification: { status: "verified", detail: "GitHub API returned the account's repositories, issues, and pull requests." }, data: { repositories: overview, total: overview.length } };
   }
-
   // Google Slides: locate a real presentation in Drive, then read it through Slides API.
   if (action.connector === "google-slides") {
     const accessToken = credential.values.access_token;

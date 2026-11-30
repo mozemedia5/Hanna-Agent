@@ -82,8 +82,8 @@ export type ConnectorAction =
   | { connector: "tiktok"; action: "get_profile"; parameters: {} }
   | {
       connector: "github";
-      action: "list_repos";
-      parameters: { username?: string };
+      action: "list_repos" | "get_repo" | "list_branches" | "get_tree" | "read_file" | "search_code" | "list_commits" | "write_file";
+      parameters: Record<string, unknown>;
     }
   | {
       connector: "slack";

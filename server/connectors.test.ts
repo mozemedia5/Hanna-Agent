@@ -330,6 +330,45 @@ describe("authenticated Shopify and Slack connectors", () => {
     expect((result.data as any).repositories[0].openPullRequests[0].title).toBe("Improve connector page");
   });
 
+  it("paginates all accessible GitHub repositories across collaborator and organization affiliations", async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes("page=1")) return new Response(JSON.stringify([{ id: 1, full_name: "owner/one", private: false, default_branch: "main", owner: { login: "owner" } }]), { status: 200, headers: { link: '<https://api.github.com/user/repos?page=2>; rel="next"' } });
+      return new Response(JSON.stringify([{ id: 2, full_name: "org/two", private: true, default_branch: "trunk", owner: { login: "org" }, permissions: { pull: true, push: false, admin: false } }]), { status: 200 });
+    });
+    const result = await executeConnectorAction({ connector: "github", values: { access_token: "github-secret" } }, { connector: "github", action: "list_repos", parameters: { limit: 100 } }, fetcher as typeof fetch);
+    expect((result.data as any).repositories.map((repo: any) => repo.fullName)).toEqual(["owner/one", "org/two"]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain("affiliation=owner%2Ccollaborator%2Corganization_member");
+  });
+
+  it("supports repository selection, tree inspection, file reading, code search, and commit history", async () => {
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes("/git/trees/")) return new Response(JSON.stringify({ tree: [{ path: "server/index.ts", type: "blob" }], truncated: false }), { status: 200 });
+      if (url.includes("/contents/server/index.ts")) return new Response(JSON.stringify({ path: "server/index.ts", content: Buffer.from("export const ok = true").toString("base64"), encoding: "base64" }), { status: 200 });
+      if (url.includes("search/code")) return new Response(JSON.stringify({ total_count: 1, items: [{ path: "server/index.ts" }] }), { status: 200 });
+      return new Response(JSON.stringify([{ sha: "abc", commit: { message: "initial" } }]), { status: 200 });
+    });
+    const credential = { connector: "github" as const, values: { access_token: "github-secret" } };
+    const tree = await executeConnectorAction(credential, { connector: "github", action: "get_tree", parameters: { fullName: "org/repo", ref: "main" } }, fetcher as typeof fetch);
+    expect((tree.data as any).tree[0].path).toBe("server/index.ts");
+    const file = await executeConnectorAction(credential, { connector: "github", action: "read_file", parameters: { fullName: "org/repo", path: "server/index.ts" } }, fetcher as typeof fetch);
+    expect((file.data as any).content).toBe("export const ok = true");
+    const search = await executeConnectorAction(credential, { connector: "github", action: "search_code", parameters: { fullName: "org/repo", query: "execute" } }, fetcher as typeof fetch);
+    expect((search.data as any).total_count).toBe(1);
+    const commits = await executeConnectorAction(credential, { connector: "github", action: "list_commits", parameters: { fullName: "org/repo" } }, fetcher as typeof fetch);
+    expect((commits.data as any)[0].sha).toBe("abc");
+  });
+
+  it("writes GitHub files only through the approval-required action adapter", async () => {
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PUT") return new Response(JSON.stringify({ commit: { sha: "new-sha" } }), { status: 200 });
+      return new Response(JSON.stringify({ sha: "old-sha" }), { status: 200 });
+    });
+    const result = await executeConnectorAction({ connector: "github", values: { access_token: "github-secret" } }, { connector: "github", action: "write_file", parameters: { fullName: "org/repo", path: "README.md", content: "approved", message: "Update README", branch: "main" } }, fetcher as typeof fetch);
+    expect(result.verification.status).toBe("verified");
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true);
+  });
+
   it("does not claim Google Workspace, Gmail, or Calendar success without an authenticated API response", async () => {
     await expect(executeConnectorAction(
       { connector: "google-workspace", values: { connectionMode: "oauth", account: "user@workspace.com" } },
