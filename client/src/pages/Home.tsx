@@ -76,7 +76,7 @@ import ProjectsPage, { type Project } from "./ProjectsPage";
 import ScheduleTaskPage from "./ScheduleTaskPage";
 import FilesPage, { addStoredFiles, getFileTypeBadgeLabel, type StoredFileItem } from "./FilesPage";
 import ManusPage from "./ManusPage";
-import { useChatWorkflow, RESPONSE_LOADING_LABELS, type AgentTraceItem, type CitationSource } from "@/hooks/useChatWorkflow";
+import { useChatWorkflow, type AgentTraceItem, type CitationSource } from "@/hooks/useChatWorkflow";
 import AiResponseLoading, { extractCitationsFromText } from "@/components/AiResponseLoading";
 import {
   getUserCredits,
@@ -1402,10 +1402,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
                     {/* Gemini-style skeleton: shown instantly on submit and
                         replaced in place by streamed text on the first token
                         (onChunk), so there is no generic spinner and no CLS. */}
-                    <AiResponseLoading
-                      statusText={RESPONSE_LOADING_LABELS[chatWorkflow.loadingStatus]}
-                      citations={chatWorkflow.citations}
-                    />
+                    <AiResponseLoading citations={chatWorkflow.citations} />
                   </div>
                 </article>
               )}

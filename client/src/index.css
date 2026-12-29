@@ -1382,38 +1382,50 @@ kbd {
 
 /* ------------------------------------------------------------------ */
 /* AI response loading state (Gemini-in-Chrome style skeleton)        */
-/* Rendered immediately on submit; replaced by streamed text on the   */
-/* first `token` chunk. Pure CSS keyframes (transform/opacity only)   */
-/* keep it at 60fps. Light/dark adapt via the shared CSS variables.   */
+/* Skeleton only — no status text, no spinner. Rendered immediately   */
+/* on submit, tight against the question bubble, and replaced by the  */
+/* streamed text on the first `token` chunk. CSS keyframes only       */
+/* (background-position/transform/opacity) keep it at 60fps.          */
 /* ------------------------------------------------------------------ */
 .ai-response-loading {
-  --ai-shimmer-base: #e8eef7;
-  --ai-shimmer-mid: #d3e3fd;
-  --ai-shimmer-peak: #e8defd;
-  --ai-shimmer-highlight: #f4f8ff;
+  --ai-shimmer-base: #e9eef6;
+  --ai-shimmer-mid: #d7e5fb;
+  --ai-shimmer-peak: #e9e1fc;
+  --ai-shimmer-highlight: #ffffff;
   width: 100%;
   max-width: 640px;
-  padding: 4px 0 2px;
+  padding: 0;
+  animation: ai-loading-in 180ms ease both;
 }
 html.dark .ai-response-loading {
-  --ai-shimmer-base: #2b2f36;
-  --ai-shimmer-mid: #3c4457;
-  --ai-shimmer-peak: #4a4066;
-  --ai-shimmer-highlight: #5b6a8c;
+  --ai-shimmer-base: #262b33;
+  --ai-shimmer-mid: #39445a;
+  --ai-shimmer-peak: #4b4068;
+  --ai-shimmer-highlight: #63759c;
 }
-.ai-loading-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 20px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-secondary);
+@keyframes ai-loading-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* Skeleton row sits tight under the question — no divider, no big gap. */
+.thinking-row {
+  padding: 2px 0 0 !important;
+  animation: ai-loading-in 180ms ease both;
+}
+.message-row + .thinking-row {
+  border-top: none;
 }
 .ai-loading-sparkle {
+  display: block;
   flex-shrink: 0;
   color: #7aa7e8;
-  animation: ai-sparkle-pulse 1.6s ease-in-out infinite;
+  animation: ai-sparkle-pulse 1.8s ease-in-out infinite;
 }
 html.dark .ai-loading-sparkle {
   color: #a8c7fa;
@@ -1422,26 +1434,17 @@ html.dark .ai-loading-sparkle {
   0%,
   100% {
     opacity: 1;
-    transform: scale(1) rotate(0deg);
+    transform: scale(1);
   }
   50% {
-    opacity: 0.55;
-    transform: scale(0.82) rotate(12deg);
+    opacity: 0.5;
+    transform: scale(0.85);
   }
-}
-.ai-loading-status-text {
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
-}
-.ai-loading-status-text.is-fading {
-  opacity: 0;
-  transform: translateY(3px);
 }
 .ai-loading-citations {
   display: flex;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 6px;
+  margin-top: 10px;
   overflow-x: auto;
   padding-bottom: 2px;
   scrollbar-width: none;
@@ -1455,7 +1458,7 @@ html.dark .ai-loading-sparkle {
   gap: 7px;
   flex: 0 0 auto;
   max-width: 240px;
-  padding: 6px 12px 6px 8px;
+  padding: 5px 11px 5px 8px;
   border: 1px solid var(--border);
   border-radius: 9999px;
   background: var(--surface-raised);
@@ -1509,7 +1512,7 @@ html.dark .ai-loading-sparkle {
 }
 .ai-citation-bar {
   height: 8px;
-  border-radius: 8px;
+  border-radius: 9999px;
   background: linear-gradient(
     100deg,
     var(--ai-shimmer-base) 30%,
@@ -1518,27 +1521,27 @@ html.dark .ai-loading-sparkle {
     var(--ai-shimmer-base) 85%
   );
   background-size: 220% 100%;
-  animation: ai-shimmer-sweep 1.6s linear infinite;
+  animation: ai-shimmer-sweep 1.8s linear infinite;
 }
 .ai-loading-skeleton {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 14px;
+  gap: 9px;
+  margin-top: 12px;
 }
 .ai-skeleton-bar {
-  height: 13px;
-  border-radius: 8px;
+  height: 12px;
+  border-radius: 9999px;
   background: linear-gradient(
     100deg,
-    var(--ai-shimmer-base) 30%,
-    var(--ai-shimmer-mid) 48%,
-    var(--ai-shimmer-highlight) 56%,
-    var(--ai-shimmer-peak) 68%,
-    var(--ai-shimmer-base) 85%
+    var(--ai-shimmer-base) 32%,
+    var(--ai-shimmer-mid) 47%,
+    var(--ai-shimmer-highlight) 54%,
+    var(--ai-shimmer-peak) 67%,
+    var(--ai-shimmer-base) 84%
   );
   background-size: 220% 100%;
-  animation: ai-shimmer-sweep 1.6s linear infinite;
+  animation: ai-shimmer-sweep 1.8s linear infinite;
   will-change: background-position;
 }
 @keyframes ai-shimmer-sweep {
@@ -1555,11 +1558,10 @@ html.dark .ai-loading-sparkle {
   .ai-skeleton-bar {
     animation: none !important;
   }
-  .ai-citation-chip {
+  .ai-citation-chip,
+  .ai-response-loading,
+  .thinking-row {
     animation: none;
-  }
-  .ai-loading-status-text {
-    transition: none;
   }
 }
 

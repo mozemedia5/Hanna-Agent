@@ -69,26 +69,16 @@ export type CitationSource = {
 };
 
 /**
- * What the AI is doing right now, shown above the response skeleton.
- * Driven by backend SSE events (see the event map in submitPrompt):
- *   submit            -> "Understanding your request..."
- *   intent (route_b)  -> "Searching for relevant sources..."
- *   tool_start        -> "Searching for relevant sources..."
- *   trace (analyze…)  -> "Reading and analyzing information..."
- *   token (onChunk)   -> skeleton hides, streamed text takes over
+ * Internal loading phase, tracked from backend SSE events (see the event
+ * map in submitPrompt). The UI shows only the skeleton — no status text —
+ * while this advances: understanding -> searching -> reading -> answering.
+ * The first `token` chunk hides the skeleton and streamed text takes over.
  */
 export type ResponseLoadingStatus =
   | "understanding"
   | "searching"
   | "reading"
   | "answering";
-
-export const RESPONSE_LOADING_LABELS: Record<ResponseLoadingStatus, string> = {
-  understanding: "Understanding your request...",
-  searching: "Searching for relevant sources...",
-  reading: "Reading and analyzing information...",
-  answering: "Putting together your answer...",
-};
 
 export type ChatWorkflowState = {
   status: WorkflowStatus;
@@ -168,7 +158,8 @@ export function useChatWorkflow() {
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      // Backend event -> loading-status map (drives AiResponseLoading):
+      // Backend event -> loading-phase map (drives the skeleton only;
+      // no status text is shown):
       //   (submit)          -> "understanding"  skeleton appears immediately
       //   "intent" route_b  -> "searching"      sources are being found
       //   "tool_start"      -> "searching"      a tool/search is running

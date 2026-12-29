@@ -1,6 +1,5 @@
 import { Sparkles } from "lucide-react";
 import React from "react";
-import { useEffect, useRef, useState } from "react";
 
 export type CitationSource = {
   url: string;
@@ -9,12 +8,6 @@ export type CitationSource = {
 };
 
 export type AiResponseLoadingProps = {
-  /**
-   * Backend-driven status (derived from SSE events in useChatWorkflow).
-   * When omitted, the component cycles through the default phrases on a
-   * smooth timer instead.
-   */
-  statusText?: string;
   /** Citations found so far. Placeholder chips render while this is empty. */
   citations?: CitationSource[];
   /**
@@ -24,18 +17,8 @@ export type AiResponseLoadingProps = {
   placeholderCitations?: number;
 };
 
-/** Default status phrases cycled on a timer when no backend status is given. */
-export const AI_RESPONSE_STATUS_PHRASES = [
-  "Understanding your request...",
-  "Searching for relevant sources...",
-  "Reading and analyzing information...",
-  "Putting together your answer...",
-] as const;
-
 /** Skeleton bar widths (percent) mimicking a short paragraph. */
 export const AI_SKELETON_BAR_WIDTHS = [100, 92, 78, 45] as const;
-
-const STATUS_CYCLE_MS = 1800;
 
 function domainOf(citation: CitationSource): string {
   if (citation.domain) return citation.domain;
@@ -72,77 +55,34 @@ export function extractCitationsFromText(text: string, limit = 6): CitationSourc
 }
 
 /**
- * Gemini-in-Chrome style AI response loading state.
+ * Gemini-in-Chrome style AI response loading state — skeleton only, no
+ * status text and no spinner.
  *
  * Order (top → bottom):
- *  1. Animated sparkle + dynamic status text ("what it's doing")
+ *  1. A small, gently pulsing sparkle mark
  *  2. Horizontal, scrollable citation chips (shimmer placeholders, then
- *     favicon + domain + title)
+ *     favicon + domain + title) — shown only while sources are expected
  *  3. Shimmer skeleton paragraph (100% / 92% / 78% / 45% bars)
  *
  * The parent swaps this for the streamed text the moment the first token
- * arrives (`onChunk` / `token` SSE event), so there is no layout shift:
- * the skeleton reserves the same width and its 4 bars match a short
- * opening paragraph. All animation is CSS keyframes (transform/opacity
- * only) for a smooth 60fps, with light/dark themes via CSS variables.
+ * arrives (`token` SSE event), so there is no layout shift. All animation
+ * is CSS keyframes for a smooth 60fps, with light/dark themes via CSS
+ * variables and a soft fade so the swap never flashes.
  */
 export default function AiResponseLoading({
-  statusText,
   citations = [],
   placeholderCitations = 3,
 }: AiResponseLoadingProps) {
-  const [timerIndex, setTimerIndex] = useState(0);
-  const [visibleStatus, setVisibleStatus] = useState(statusText ?? AI_RESPONSE_STATUS_PHRASES[0]);
-  const fadeRef = useRef<number | null>(null);
-
-  // Timer fallback: cycle phrases when the backend hasn't told us the state.
-  useEffect(() => {
-    if (statusText) return;
-    const id = window.setInterval(() => {
-      setTimerIndex(index => (index + 1) % AI_RESPONSE_STATUS_PHRASES.length);
-    }, STATUS_CYCLE_MS);
-    return () => window.clearInterval(id);
-  }, [statusText]);
-
-  const activeStatus = statusText ?? AI_RESPONSE_STATUS_PHRASES[timerIndex];
-
-  // Subtle fade-out → swap → fade-in whenever the status phrase changes.
-  useEffect(() => {
-    if (activeStatus === visibleStatus) return;
-    if (fadeRef.current) window.clearTimeout(fadeRef.current);
-    const el = document.querySelector<HTMLElement>("[data-ai-loading-status]");
-    el?.classList.add("is-fading");
-    fadeRef.current = window.setTimeout(() => {
-      setVisibleStatus(activeStatus);
-      el?.classList.remove("is-fading");
-    }, 160);
-    return () => {
-      if (fadeRef.current) window.clearTimeout(fadeRef.current);
-    };
-    // visibleStatus intentionally excluded: we compare against the last shown phrase.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeStatus]);
-
-  useEffect(() => () => {
-    if (fadeRef.current) window.clearTimeout(fadeRef.current);
-  }, []);
-
   const showCitations = citations.length > 0 || placeholderCitations > 0;
 
   return (
     <div
       className="ai-response-loading"
       role="status"
-      aria-live="polite"
-      aria-label={visibleStatus}
+      aria-label="Hanna is preparing your answer"
       data-testid="ai-response-loading"
     >
-      <div className="ai-loading-status">
-        <Sparkles size={15} className="ai-loading-sparkle" aria-hidden="true" />
-        <span className="ai-loading-status-text" data-ai-loading-status>
-          {visibleStatus}
-        </span>
-      </div>
+      <Sparkles size={16} className="ai-loading-sparkle" aria-hidden="true" />
 
       {showCitations && (
         <div className="ai-loading-citations" aria-hidden={citations.length === 0}>
@@ -192,11 +132,11 @@ export default function AiResponseLoading({
       )}
 
       <div className="ai-loading-skeleton" aria-hidden="true">
-        {AI_SKELETON_BAR_WIDTHS.map(width => (
+        {AI_SKELETON_BAR_WIDTHS.map((width, index) => (
           <span
             key={width}
             className="ai-skeleton-bar"
-            style={{ width: `${width}%` }}
+            style={{ width: `${width}%`, animationDelay: `${index * 120}ms` }}
           />
         ))}
       </div>

@@ -11,20 +11,17 @@ import AiResponseLoading, {
 afterEach(() => cleanup());
 
 describe("AiResponseLoading", () => {
-  it("renders the Gemini-style skeleton bars and first status phrase immediately", () => {
+  it("renders the Gemini-style skeleton bars immediately, with no status text", () => {
     const { container } = render(<AiResponseLoading />);
     expect(screen.getByTestId("ai-response-loading")).toBeInTheDocument();
-    expect(screen.getByText("Understanding your request...")).toBeInTheDocument();
+    expect(screen.queryByText(/Understanding your request/)).toBeNull();
+    expect(screen.queryByText(/Searching for relevant sources/)).toBeNull();
+    expect(screen.queryByText(/Putting together your answer/)).toBeNull();
     const bars = container.querySelectorAll(".ai-skeleton-bar");
     expect(bars).toHaveLength(4);
     expect(Array.from(bars).map(bar => (bar as HTMLElement).style.width)).toEqual(
       AI_SKELETON_BAR_WIDTHS.map(width => `${width}%`),
     );
-  });
-
-  it("uses the backend-provided status text when given", () => {
-    render(<AiResponseLoading statusText="Searching for relevant sources..." />);
-    expect(screen.getByText("Searching for relevant sources...")).toBeInTheDocument();
   });
 
   it("shows shimmer placeholder citation chips before sources arrive", () => {
