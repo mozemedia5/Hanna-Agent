@@ -1466,21 +1466,36 @@ html.dark .ai-loading-sparkle {
   font-size: 12px;
   font-weight: 500;
   text-decoration: none;
-  animation: ai-citation-pop 220ms ease both;
+  /* Custom pop-in: starts small/faded/low, springs past full size
+     (overshoot at 65%), then settles — like a chip being placed.
+     animation-delay (set inline per chip) staggers siblings so the
+     row cascades in left-to-right as sources arrive. */
+  animation: ai-citation-pop 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
   transition:
     background-color 150ms ease,
-    border-color 150ms ease;
+    border-color 150ms ease,
+    transform 150ms ease;
 }
 .ai-citation-chip:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+.ai-citation-chip:active {
+  transform: translateY(0) scale(0.97);
 }
 @keyframes ai-citation-pop {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(4px) scale(0.96);
+    transform: translateY(6px) scale(0.85);
   }
-  to {
+  55% {
+    opacity: 1;
+  }
+  70% {
+    transform: translateY(-1px) scale(1.06);
+  }
+  100% {
     opacity: 1;
     transform: translateY(0) scale(1);
   }

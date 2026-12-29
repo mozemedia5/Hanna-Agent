@@ -87,7 +87,7 @@ export default function AiResponseLoading({
       {showCitations && (
         <div className="ai-loading-citations" aria-hidden={citations.length === 0}>
           {citations.length > 0
-            ? citations.map(citation => {
+            ? citations.map((citation, index) => {
                 const domain = domainOf(citation);
                 const label = citation.title?.trim() || domain;
                 return (
@@ -98,6 +98,7 @@ export default function AiResponseLoading({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={label}
+                    style={{ animationDelay: `${index * 70}ms` }}
                   >
                     <img
                       className="ai-citation-favicon"

@@ -1307,7 +1307,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
                       {/* ChatGPT-style Source & Link Cards when web sources or links are present */}
                       {message.role === "assistant" && !isStreamingThisMsg && (message.citations?.length ?? 0) > 0 && (
                         <div className="ai-loading-citations" style={{ marginTop: "12px" }}>
-                          {(message.citations ?? []).map(citation => {
+                          {(message.citations ?? []).map((citation, citationIndex) => {
                             let domain = citation.domain ?? "";
                             if (!domain) {
                               try { domain = new URL(citation.url).hostname.replace(/^www\./, ""); } catch { domain = citation.url; }
@@ -1321,6 +1321,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 title={label}
+                                style={{ animationDelay: `${citationIndex * 70}ms` }}
                               >
                                 <img
                                   className="ai-citation-favicon"
