@@ -76,7 +76,8 @@ import ProjectsPage, { type Project } from "./ProjectsPage";
 import ScheduleTaskPage from "./ScheduleTaskPage";
 import FilesPage, { addStoredFiles, getFileTypeBadgeLabel, type StoredFileItem } from "./FilesPage";
 import ManusPage from "./ManusPage";
-import { useChatWorkflow, type AgentTraceItem } from "@/hooks/useChatWorkflow";
+import { useChatWorkflow, RESPONSE_LOADING_LABELS, type AgentTraceItem, type CitationSource } from "@/hooks/useChatWorkflow";
+import AiResponseLoading, { extractCitationsFromText } from "@/components/AiResponseLoading";
 import {
   getUserCredits,
   setCreditAccountUser,
@@ -129,6 +130,7 @@ type Message = {
   toolLogs?: any[];
   planSteps?: string[];
   executionTrace?: AgentTraceItem[];
+  citations?: CitationSource[];
 };
 
 const estimateTokens = (c: string) => Math.max(1, Math.ceil(c.length / 4));
@@ -867,6 +869,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
         toolLogs: chatWorkflowRef.current.toolLogs,
         planSteps: chatWorkflowRef.current.plan?.steps,
         executionTrace: chatWorkflowRef.current.trace,
+        citations: chatWorkflowRef.current.citations.length ? chatWorkflowRef.current.citations : extractCitationsFromText(finalReplyContent),
       };
 
       let finalTitle = chatWithUser.title;
@@ -935,6 +938,7 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
             toolLogs: chatWorkflowRef.current.toolLogs,
             planSteps: chatWorkflowRef.current.plan?.steps,
             executionTrace: chatWorkflowRef.current.trace,
+            citations: chatWorkflowRef.current.citations.length ? chatWorkflowRef.current.citations : extractCitationsFromText(reply),
           } : message),
         };
         void saveUserConversation({ ...updated, id: String(updated.id) }).catch(() => undefined);
@@ -1301,7 +1305,41 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
                       )}
 
                       {/* ChatGPT-style Source & Link Cards when web sources or links are present */}
-                      {message.role === "assistant" && (message.content.includes("http://") || message.content.includes("https://") || message.content.includes("[Source")) && (
+                      {message.role === "assistant" && !isStreamingThisMsg && (message.citations?.length ?? 0) > 0 && (
+                        <div className="ai-loading-citations" style={{ marginTop: "12px" }}>
+                          {(message.citations ?? []).map(citation => {
+                            let domain = citation.domain ?? "";
+                            if (!domain) {
+                              try { domain = new URL(citation.url).hostname.replace(/^www\./, ""); } catch { domain = citation.url; }
+                            }
+                            const label = citation.title?.trim() || domain;
+                            return (
+                              <a
+                                key={citation.url}
+                                className="ai-citation-chip"
+                                href={citation.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={label}
+                              >
+                                <img
+                                  className="ai-citation-favicon"
+                                  src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`}
+                                  alt=""
+                                  width={14}
+                                  height={14}
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  onError={event => { event.currentTarget.style.visibility = "hidden"; }}
+                                />
+                                <span className="ai-citation-label">{label}</span>
+                                {citation.title && domain !== label ? <span className="ai-citation-domain">{domain}</span> : null}
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {message.role === "assistant" && !isStreamingThisMsg && !(message.citations?.length) && (message.content.includes("http://") || message.content.includes("https://") || message.content.includes("[Source")) && (
                         <div className="sources-card-grid" style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "12px" }}>
                           <div style={{ display: "flex", alignItems: "center", gap: "6px", background: "var(--surface-raised)", border: "1px solid var(--border)", borderRadius: "10px", padding: "6px 10px", fontSize: "11px", color: "var(--text-secondary)" }}>
                             <Globe2 size={13} style={{ color: "var(--gemini-accent)" }} />
@@ -1361,12 +1399,13 @@ export default function Home({ user, onLogout }: { user?: User | null; onLogout?
               {isThinking && !chatWorkflow.streamingText && (
                 <article className="message-row assistant thinking-row">
                   <div className="message-body">
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "var(--text-secondary)", fontWeight: "500", marginTop: "4px" }}>
-                      <span className="rotating-ellipsis-icon" title="Hanna working...">
-                        <MoreVertical size={16} />
-                      </span>
-                      <span>{thinkingAction}</span>
-                    </div>
+                    {/* Gemini-style skeleton: shown instantly on submit and
+                        replaced in place by streamed text on the first token
+                        (onChunk), so there is no generic spinner and no CLS. */}
+                    <AiResponseLoading
+                      statusText={RESPONSE_LOADING_LABELS[chatWorkflow.loadingStatus]}
+                      citations={chatWorkflow.citations}
+                    />
                   </div>
                 </article>
               )}

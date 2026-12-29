@@ -62,6 +62,34 @@ export type ApprovalRequest = {
   expiresAt: string;
 };
 
+export type CitationSource = {
+  url: string;
+  title?: string;
+  domain?: string;
+};
+
+/**
+ * What the AI is doing right now, shown above the response skeleton.
+ * Driven by backend SSE events (see the event map in submitPrompt):
+ *   submit            -> "Understanding your request..."
+ *   intent (route_b)  -> "Searching for relevant sources..."
+ *   tool_start        -> "Searching for relevant sources..."
+ *   trace (analyze…)  -> "Reading and analyzing information..."
+ *   token (onChunk)   -> skeleton hides, streamed text takes over
+ */
+export type ResponseLoadingStatus =
+  | "understanding"
+  | "searching"
+  | "reading"
+  | "answering";
+
+export const RESPONSE_LOADING_LABELS: Record<ResponseLoadingStatus, string> = {
+  understanding: "Understanding your request...",
+  searching: "Searching for relevant sources...",
+  reading: "Reading and analyzing information...",
+  answering: "Putting together your answer...",
+};
+
 export type ChatWorkflowState = {
   status: WorkflowStatus;
   intent: IntentAnalysisResult | null;
@@ -72,20 +100,45 @@ export type ChatWorkflowState = {
   error: string | null;
   model: string | null;
   approvalRequest: ApprovalRequest | null;
+  citations: CitationSource[];
+  loadingStatus: ResponseLoadingStatus;
 };
 
+const INITIAL_WORKFLOW_STATE: ChatWorkflowState = {
+  status: "idle",
+  intent: null,
+  plan: null,
+  trace: [],
+  toolLogs: [],
+  streamingText: "",
+  error: null,
+  model: null,
+  approvalRequest: null,
+  citations: [],
+  loadingStatus: "understanding",
+};
+
+function normalizeCitations(raw: unknown): CitationSource[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const citations: CitationSource[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const url = typeof record.url === "string" ? record.url : "";
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    citations.push({
+      url,
+      title: typeof record.title === "string" ? record.title : undefined,
+      domain: typeof record.domain === "string" ? record.domain : undefined,
+    });
+  }
+  return citations;
+}
+
 export function useChatWorkflow() {
-  const [state, setState] = useState<ChatWorkflowState>({
-    status: "idle",
-    intent: null,
-    plan: null,
-    trace: [],
-    toolLogs: [],
-    streamingText: "",
-    error: null,
-    model: null,
-    approvalRequest: null,
-  });
+  const [state, setState] = useState<ChatWorkflowState>(INITIAL_WORKFLOW_STATE);
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -94,17 +147,7 @@ export function useChatWorkflow() {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
-    setState({
-      status: "idle",
-      intent: null,
-      plan: null,
-      trace: [],
-      toolLogs: [],
-      streamingText: "",
-      error: null,
-      model: null,
-      approvalRequest: null,
-    });
+    setState(INITIAL_WORKFLOW_STATE);
   }, []);
 
   const submitPrompt = useCallback(
@@ -125,17 +168,16 @@ export function useChatWorkflow() {
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
-      setState({
-        status: "intent_routing",
-        intent: null,
-        plan: null,
-        trace: [],
-        toolLogs: [],
-        streamingText: "",
-        error: null,
-        model: null,
-        approvalRequest: null,
-      });
+      // Backend event -> loading-status map (drives AiResponseLoading):
+      //   (submit)          -> "understanding"  skeleton appears immediately
+      //   "intent" route_b  -> "searching"      sources are being found
+      //   "tool_start"      -> "searching"      a tool/search is running
+      //   "trace" analyze…  -> "reading"        results are being read
+      //   "citations"       -> citations row fills in (skeleton stays)
+      //   "token" (onChunk) -> "answering"; first chunk hides the skeleton
+      //                        and streamed text takes its place (no CLS)
+      //   "final"           -> completed; citations carried onto the message
+      setState({ ...INITIAL_WORKFLOW_STATE, status: "intent_routing" });
 
       let accumulatedText = "";
       let providerFailed = false;
@@ -206,6 +248,7 @@ export function useChatWorkflow() {
                   ...prev,
                   intent: data,
                   status: data.route === "route_a" ? "streaming_route_a" : "executing_route_b",
+                  loadingStatus: data.route === "route_a" ? "answering" : "searching",
                 }));
                 break;
 
@@ -214,6 +257,7 @@ export function useChatWorkflow() {
                   ...prev,
                   status: "pivoted_to_route_b",
                   error: null,
+                  loadingStatus: "searching",
                 }));
                 break;
 
@@ -224,16 +268,34 @@ export function useChatWorkflow() {
               case "trace":
                 setState(prev => {
                   const existing = prev.trace.filter(t => t.stage !== data.stage);
+                  const readingStages = ["analyze", "execute", "verify", "reflect"];
                   return {
                     ...prev,
                     trace: [...existing, { stage: data.stage, status: "completed", detail: data.detail }],
+                    loadingStatus: readingStages.includes(data.stage) ? "reading" : prev.loadingStatus,
                   };
                 });
                 break;
 
+              case "citations": {
+                const incoming = normalizeCitations(data.citations ?? data.sources ?? data);
+                if (incoming.length > 0) {
+                  setState(prev => {
+                    const seen = new Set(prev.citations.map(c => c.url));
+                    const merged = [...prev.citations];
+                    for (const citation of incoming) {
+                      if (!seen.has(citation.url)) merged.push(citation);
+                    }
+                    return { ...prev, citations: merged, loadingStatus: "reading" };
+                  });
+                }
+                break;
+              }
+
               case "tool_start":
                 setState(prev => ({
                   ...prev,
+                  loadingStatus: "searching",
                   toolLogs: [
                     ...prev.toolLogs,
                     {
@@ -251,6 +313,7 @@ export function useChatWorkflow() {
               case "tool_result":
                 setState(prev => ({
                   ...prev,
+                  loadingStatus: "reading",
                   toolLogs: prev.toolLogs.map(log => {
                     if (log.connector === data.connector && log.action === data.action && log.status === "running") {
                       const endTime = data.endTime || Date.now();
@@ -277,15 +340,18 @@ export function useChatWorkflow() {
                 break;
 
               case "token":
+                // onChunk: first chunk hides the skeleton; text streams in place.
                 accumulatedText += data.chunk || "";
                 setState(prev => ({
                   ...prev,
+                  loadingStatus: "answering",
                   streamingText: accumulatedText,
                 }));
                 break;
 
-              case "final":
+              case "final": {
                 accumulatedText = data.text || accumulatedText;
+                const finalCitations = normalizeCitations(data.citations ?? data.sources);
                 setState(prev => ({
                   ...prev,
                   status: "completed",
@@ -293,8 +359,10 @@ export function useChatWorkflow() {
                   model: data.model || prev.model,
                   plan: data.plan || prev.plan,
                   trace: data.trace || prev.trace,
+                  citations: finalCitations.length > 0 ? finalCitations : prev.citations,
                 }));
                 break;
+              }
 
               case "error":
                 providerFailed = true;

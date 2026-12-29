@@ -1333,19 +1333,6 @@ kbd {
 .message-row.user .message-content {
   color: var(--text-primary);
 }
-@keyframes rotating-ellipsis {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-.rotating-ellipsis-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  animation: rotating-ellipsis 1.6s linear infinite;
-  color: var(--gemini-accent);
-  flex-shrink: 0;
-}
 
 .message-actions {
   display: flex;
@@ -1369,27 +1356,6 @@ kbd {
   color: var(--text-primary);
   background: var(--surface-hover);
 }
-.thinking-dots {
-  height: 24px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.thinking-dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ink);
-  animation: thinking 900ms infinite ease-in-out;
-}
-.thinking-dots i:nth-child(2) {
-  animation-delay: 140ms;
-  background: var(--ink);
-}
-.thinking-dots i:nth-child(3) {
-  animation-delay: 280ms;
-  background: var(--ink);
-}
 
 /* Streaming active response indicator / blinking cursor */
 .typing-cursor {
@@ -1411,6 +1377,189 @@ kbd {
   50% {
     opacity: 0.2;
     transform: scaleY(0.85);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* AI response loading state (Gemini-in-Chrome style skeleton)        */
+/* Rendered immediately on submit; replaced by streamed text on the   */
+/* first `token` chunk. Pure CSS keyframes (transform/opacity only)   */
+/* keep it at 60fps. Light/dark adapt via the shared CSS variables.   */
+/* ------------------------------------------------------------------ */
+.ai-response-loading {
+  --ai-shimmer-base: #e8eef7;
+  --ai-shimmer-mid: #d3e3fd;
+  --ai-shimmer-peak: #e8defd;
+  --ai-shimmer-highlight: #f4f8ff;
+  width: 100%;
+  max-width: 640px;
+  padding: 4px 0 2px;
+}
+html.dark .ai-response-loading {
+  --ai-shimmer-base: #2b2f36;
+  --ai-shimmer-mid: #3c4457;
+  --ai-shimmer-peak: #4a4066;
+  --ai-shimmer-highlight: #5b6a8c;
+}
+.ai-loading-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ai-loading-sparkle {
+  flex-shrink: 0;
+  color: #7aa7e8;
+  animation: ai-sparkle-pulse 1.6s ease-in-out infinite;
+}
+html.dark .ai-loading-sparkle {
+  color: #a8c7fa;
+}
+@keyframes ai-sparkle-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82) rotate(12deg);
+  }
+}
+.ai-loading-status-text {
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+}
+.ai-loading-status-text.is-fading {
+  opacity: 0;
+  transform: translateY(3px);
+}
+.ai-loading-citations {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.ai-loading-citations::-webkit-scrollbar {
+  display: none;
+}
+.ai-citation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  max-width: 240px;
+  padding: 6px 12px 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  animation: ai-citation-pop 220ms ease both;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+.ai-citation-chip:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+@keyframes ai-citation-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.ai-citation-favicon {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.ai-citation-favicon--placeholder {
+  border-radius: 50%;
+  background: var(--ai-shimmer-base);
+}
+.ai-citation-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-citation-domain {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-citation-chip--placeholder {
+  pointer-events: none;
+}
+.ai-citation-bar {
+  height: 8px;
+  border-radius: 8px;
+  background: linear-gradient(
+    100deg,
+    var(--ai-shimmer-base) 30%,
+    var(--ai-shimmer-mid) 50%,
+    var(--ai-shimmer-peak) 68%,
+    var(--ai-shimmer-base) 85%
+  );
+  background-size: 220% 100%;
+  animation: ai-shimmer-sweep 1.6s linear infinite;
+}
+.ai-loading-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.ai-skeleton-bar {
+  height: 13px;
+  border-radius: 8px;
+  background: linear-gradient(
+    100deg,
+    var(--ai-shimmer-base) 30%,
+    var(--ai-shimmer-mid) 48%,
+    var(--ai-shimmer-highlight) 56%,
+    var(--ai-shimmer-peak) 68%,
+    var(--ai-shimmer-base) 85%
+  );
+  background-size: 220% 100%;
+  animation: ai-shimmer-sweep 1.6s linear infinite;
+  will-change: background-position;
+}
+@keyframes ai-shimmer-sweep {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-loading-sparkle,
+  .ai-citation-bar,
+  .ai-skeleton-bar {
+    animation: none !important;
+  }
+  .ai-citation-chip {
+    animation: none;
+  }
+  .ai-loading-status-text {
+    transition: none;
   }
 }
 
