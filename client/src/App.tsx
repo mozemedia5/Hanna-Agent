@@ -3,6 +3,7 @@ import Home from "./pages/Home";
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
 import ManusPage from "./pages/ManusPage";
+import { PrivacyPolicyPage, TermsPage } from "./pages/LegalPages";
 import { DashboardLayoutSkeleton } from "./components/DashboardLayoutSkeleton";
 import { useAuth } from "./_core/hooks/useAuth";
 import { Route, Switch } from "wouter";
@@ -18,6 +19,18 @@ function App() {
         </Route>
         <Route path="/create-account">
           {auth.isAuthenticated ? <Home user={auth.user} onLogout={auth.logout} /> : <LoginPage auth={auth} mode="signup" />}
+        </Route>
+        <Route path="/privacy-policy">
+          <PrivacyPolicyPage />
+        </Route>
+        <Route path="/privacy">
+          <PrivacyPolicyPage />
+        </Route>
+        <Route path="/terms">
+          <TermsPage />
+        </Route>
+        <Route path="/terms-and-conditions">
+          <TermsPage />
         </Route>
         <Route path="/landing">
           <LandingPage />

@@ -861,6 +861,12 @@ export default function LandingPage() {
             </div>
 
             <div className="footer-column">
+              <h4>Legal</h4>
+              <a href="/privacy-policy">Privacy Policy</a>
+              <a href="/terms">Terms &amp; Conditions</a>
+            </div>
+
+            <div className="footer-column">
               <h4>Platform</h4>
               <span>AES-256 Encrypted</span>
               <span>Sub-100ms Latency</span>
@@ -870,7 +876,7 @@ export default function LandingPage() {
         </div>
 
         <div className="footer-bottom">
-          <span>© 2026 Hanna Agent Inc. All rights reserved.</span>
+          <span>© 2027 Hanna Agent Inc. All rights reserved.</span>
           <span className="footer-tagline">
             Built for considered work · Google Gemini Aesthetic
           </span>

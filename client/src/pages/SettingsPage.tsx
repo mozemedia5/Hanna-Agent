@@ -503,6 +503,34 @@ export default function SettingsPage({
         </div>
       </section>
 
+      {/* Legal */}
+      <section className="settings-card">
+        <div className="settings-card-header">
+          <div>
+            <h3>Legal</h3>
+            <span className="settings-card-subtitle">
+              Privacy Policy and Terms &amp; Conditions · Effective January 1, 2027
+            </span>
+          </div>
+        </div>
+        <div style={{ display: "grid", gap: "10px" }}>
+          <a href="/privacy-policy" target="_blank" rel="noreferrer" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", padding: "14px 16px", borderRadius: "12px", border: "1px solid var(--border)", background: "var(--surface-raised)", color: "var(--text-primary)", textDecoration: "none" }}>
+            <span>
+              <strong style={{ display: "block", fontSize: "13px" }}>Privacy Policy</strong>
+              <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>How your data — and your connector &amp; MCP tokens — are kept private and encrypted.</span>
+            </span>
+            <span aria-hidden="true" style={{ color: "var(--text-tertiary)" }}>→</span>
+          </a>
+          <a href="/terms" target="_blank" rel="noreferrer" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", padding: "14px 16px", borderRadius: "12px", border: "1px solid var(--border)", background: "var(--surface-raised)", color: "var(--text-primary)", textDecoration: "none" }}>
+            <span>
+              <strong style={{ display: "block", fontSize: "13px" }}>Terms &amp; Conditions</strong>
+              <span style={{ fontSize: "12px", color: "var(--text-secondary)" }}>The rules for using Hanna, plans, trials, credits, and connected services.</span>
+            </span>
+            <span aria-hidden="true" style={{ color: "var(--text-tertiary)" }}>→</span>
+          </a>
+        </div>
+      </section>
+
       {/* Save */}
       <div className="settings-save-bar">
         <Button

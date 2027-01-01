@@ -295,9 +295,17 @@ export default function LoginPage({
             </button>
           </p>
           <p className="auth-legal">
-            By continuing, you agree to Hanna's{" "}
-            <a href="#terms">Terms of Service</a> and{" "}
-            <a href="#privacy">Privacy Policy</a>.
+            {isSignup
+              ? "By creating an account, you agree to Hanna's "
+              : "By continuing, you agree to Hanna's "}
+            <a href="/terms" target="_blank" rel="noreferrer">
+              Terms &amp; Conditions
+            </a>{" "}
+            and{" "}
+            <a href="/privacy-policy" target="_blank" rel="noreferrer">
+              Privacy Policy
+            </a>
+            .
           </p>
         </div>
       </section>

@@ -409,6 +409,13 @@ export default function UpgradePage({ onBack }: UpgradePageProps) {
           <ShieldCheck size={18} style={{ color: "var(--gemini-accent)" }} />
           <span>3-day free trial · 50% off month 1 · Cancel at anytime with 1-click</span>
         </div>
+        <p style={{ fontSize: "12px", color: "var(--text-tertiary)", lineHeight: 1.6, margin: "0 auto", maxWidth: "560px" }}>
+          By selecting a plan or starting a trial, you agree to Hanna's{" "}
+          <a href="/terms" target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "underline" }}>Terms &amp; Conditions</a>{" "}
+          and{" "}
+          <a href="/privacy-policy" target="_blank" rel="noreferrer" style={{ color: "var(--text-secondary)", textDecoration: "underline" }}>Privacy Policy</a>
+          , including how connector and MCP tokens you provide are kept private and encrypted.
+        </p>
       </div>
 
       {toast && (
